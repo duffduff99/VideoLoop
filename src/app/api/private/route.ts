@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
+import { beginAttempt, clearAttempts, lockedMessage } from "@/lib/loginLimit";
 import { listFeeds, privateUnlockMs, privateVisible } from "@/lib/feeds";
 import { getSession } from "@/lib/auth";
 import { createToken, SessionPayload, setSessionCookie } from "@/lib/session";
@@ -64,9 +65,15 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: "Session expired, please sign in again" }, { status: 401 });
     }
+    // Same limit as signing in, so this can't be used to guess the password.
+    const wait = password ? beginAttempt(user.username) : 0;
+    if (wait) {
+      return NextResponse.json({ error: lockedMessage(wait) }, { status: 429 });
+    }
     if (!password || !(await bcrypt.compare(password, user.password))) {
       return NextResponse.json({ error: "Incorrect password" }, { status: 403 });
     }
+    clearAttempts(user.username);
     const next = await reissue(session, Date.now() + privateUnlockMs());
     return NextResponse.json(status(next, await hasPrivateFeeds()));
   }

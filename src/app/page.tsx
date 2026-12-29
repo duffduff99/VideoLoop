@@ -12,7 +12,8 @@ interface Feed {
 
 interface Cover {
   count: number;
-  cover: { type: "video" | "image"; src: string } | null;
+  // thumb is null until thumbnails have been made for the feed.
+  cover: { type: "video" | "image"; src: string; thumb: string | null } | null;
 }
 
 // How long each card's video preview plays before the next card takes over.
@@ -199,9 +200,10 @@ export default function HomePage() {
   );
 }
 
-// A feed tile showing a random item from the feed as its cover. Video covers
-// show a still frame and play a short muted preview when it's their turn (or
-// on hover with a mouse).
+// A feed tile showing a random item from the feed as its cover: its thumbnail
+// if there is one, otherwise the file itself. Videos play a short muted preview
+// when it's their turn (or on hover with a mouse); with a thumbnail in place
+// the video is only loaded for that moment.
 function FeedCard({
   feed,
   previewing,
@@ -215,9 +217,13 @@ function FeedCard({
 }) {
   const [info, setInfo] = useState<Cover | null>(null);
   const [ready, setReady] = useState(false);
+  const [thumbState, setThumbState] = useState<"loading" | "ready" | "failed">("loading");
   const [hover, setHover] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const cover = info?.cover ?? null;
+  const thumb = thumbState !== "failed" ? cover?.thumb ?? null : null;
+  const playing = previewing || hover;
+  const showVideo = cover?.type === "video" && (!thumb || playing);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -234,16 +240,16 @@ function FeedCard({
   // download straight away and frees its connection for the feed viewer.
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || cover?.type !== "video") return;
+    if (!el || !cover || !showVideo) return;
     el.src = `${cover.src}#t=0.5`; // start half a second in: skips black first frames
     return () => {
       el.pause();
       el.removeAttribute("src");
       el.load();
+      setReady(false);
     };
-  }, [cover]);
+  }, [cover, showVideo]);
 
-  const playing = previewing || hover;
   useEffect(() => {
     const el = videoRef.current;
     if (!el || !ready) return;
@@ -259,7 +265,19 @@ function FeedCard({
       onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
       onPointerLeave={() => setHover(false)}
     >
-      {cover?.type === "video" && (
+      {thumb && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          className={`feed-card-cover ${thumbState === "ready" ? "ready" : ""}`}
+          src={thumb}
+          alt=""
+          decoding="async"
+          draggable={false}
+          onLoad={() => setThumbState("ready")}
+          onError={() => setThumbState("failed")}
+        />
+      )}
+      {showVideo && (
         <video
           ref={videoRef}
           className={`feed-card-cover ${ready ? "ready" : ""}`}
@@ -271,7 +289,7 @@ function FeedCard({
           onLoadedData={() => setReady(true)}
         />
       )}
-      {cover?.type === "image" && (
+      {cover?.type === "image" && !thumb && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           className={`feed-card-cover ${ready ? "ready" : ""}`}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { thumbUrl } from "@/lib/thumbs";
 import { prisma } from "@/lib/db";
 import { canViewFeed, mimeFor, mediaType, resolveMediaPath } from "@/lib/feeds";
 import fs from "fs/promises";
@@ -45,6 +46,7 @@ export async function GET() {
         type: mediaType(ext) || "image",
         mime: mimeFor(ext),
         favorite: true,
+        thumb: thumbUrl(f.feed, f.path),
         src: `/api/media/${encodeURIComponent(f.feed)}/${f.path
           .split("/")
           .map(encodeURIComponent)

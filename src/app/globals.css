@@ -816,6 +816,23 @@ code {
   font-weight: 500;
 }
 
+.viewer-toast {
+  position: absolute;
+  bottom: calc(var(--safe-bottom) + 6.5rem);
+  left: 50%;
+  z-index: 12;
+  transform: translateX(-50%);
+  max-width: calc(100% - 2rem);
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+  animation: fade 0.25s ease;
+}
+
 .hold-badge {
   position: absolute;
   top: calc(var(--safe-top) + 4.25rem);

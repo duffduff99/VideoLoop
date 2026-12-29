@@ -35,8 +35,8 @@ export async function middleware(req: NextRequest) {
 
   const res = NextResponse.next();
   // API answers depend on the session (e.g. revealed private feeds), so the
-  // browser must never reuse an old one. Media sets its own caching.
-  if (pathname.startsWith("/api/") && !pathname.startsWith("/api/media/")) {
+  // browser must never reuse an old one. Media and thumbnails set their own caching.
+  if (pathname.startsWith("/api/") && !/^\/api\/(media|thumb)\//.test(pathname)) {
     res.headers.set("Cache-Control", "no-store");
   }
   return res;

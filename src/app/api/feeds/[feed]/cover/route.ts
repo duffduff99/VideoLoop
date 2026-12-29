@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canViewFeed, listFeedItems } from "@/lib/feeds";
 import { getSession } from "@/lib/auth";
+import { thumbUrl, withThumbs } from "@/lib/thumbs";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +20,15 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 403 });
   }
   const items = await listFeedItems(feed);
-  const pick = items.length ? items[Math.floor(Math.random() * items.length)] : null;
+  // Prefer items that have a thumbnail: they show instantly.
+  const thumbed = await withThumbs(items);
+  const pool = thumbed.length ? thumbed : items;
+  const pick = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
   return NextResponse.json({
     count: items.length,
     cover: pick && {
       type: pick.type,
+      thumb: thumbed.length ? thumbUrl(feed, pick.path) : null,
       src: `/api/media/${encodeURIComponent(feed)}/${pick.path
         .split("/")
         .map(encodeURIComponent)

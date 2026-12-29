@@ -132,6 +132,8 @@ function Favorites() {
 function GalleryTile({ item, onOpen }: { item: Item; onOpen: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
+  // No thumbnail yet: show the file itself.
+  const [noThumb, setNoThumb] = useState(!item.thumb);
 
   useEffect(() => {
     const el = ref.current;
@@ -154,7 +156,10 @@ function GalleryTile({ item, onOpen }: { item: Item; onOpen: () => void }) {
   return (
     <button ref={ref} className="gallery-tile" onClick={onOpen} aria-label={`Open ${label}`}>
       {visible &&
-        (item.type === "video" ? (
+        (!noThumb ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.thumb} alt="" decoding="async" draggable={false} onError={() => setNoThumb(true)} />
+        ) : item.type === "video" ? (
           // "#t=0.5" asks the browser to show a frame from half a second in
           // as the poster, instead of a black first frame.
           <video src={`${item.src}#t=0.5`} preload="metadata" muted playsInline tabIndex={-1} />

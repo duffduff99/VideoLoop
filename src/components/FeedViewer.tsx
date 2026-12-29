@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BackIcon, HeartIcon, MuteIcon, PlayIcon, VolumeIcon } from "./Icons";
 
@@ -12,6 +12,7 @@ export interface Item {
   mime: string;
   favorite: boolean;
   src: string;
+  thumb?: string;
 }
 
 export interface PageResult {
@@ -116,7 +117,14 @@ export default function FeedViewer({
   const videoRefs = useRef<Map<number, HTMLVideoElement>>(new Map());
   const cursorRef = useRef<number | null>(0);
   const cycleRef = useRef(0);
-  const itemsLenRef = useRef(0);
+  // Always the latest list, readable from async code.
+  const itemsRef = useRef<Item[]>([]);
+  // Media that turned out not to play in this browser; never shown again.
+  const badRef = useRef<Set<string>>(new Set());
+  const activeRef = useRef(0);
+  const backwardRef = useRef(false);
+  const pendingIndex = useRef<number | null>(null);
+  const [skipped, setSkipped] = useState(0);
   const loadingRef = useRef(false);
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -133,6 +141,11 @@ export default function FeedViewer({
     });
   }, []);
 
+  const updateItems = useCallback((change: (prev: Item[]) => Item[]) => {
+    itemsRef.current = change(itemsRef.current);
+    setItems(itemsRef.current);
+  }, []);
+
   const loadMore = useCallback(async () => {
     if (loadingRef.current) return;
     let cursor = cursorRef.current;
@@ -140,39 +153,82 @@ export default function FeedViewer({
     // End of a cycle: loop forever by starting a fresh (re-shuffled) cycle,
     // but only if the feed actually has content.
     if (cursor === null) {
-      if (itemsLenRef.current === 0) return;
+      if (itemsRef.current.length === 0) {
+        setExhausted(true);
+        return;
+      }
       cycle += 1;
       cursor = 0;
     }
     loadingRef.current = true;
     setLoading(true);
     try {
-      const res = await fetchPage(cursor, cycle);
-      if (res.status === 401) {
-        router.replace("/login");
-        return;
+      // Usually one page; more only if everything on it is known not to play.
+      for (let next: number | null = cursor; next !== null; ) {
+        const res: PageResult = await fetchPage(next, cycle);
+        if (res.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        if (res.status === 403) {
+          // Locked feed opened directly without unlocking — go pick it at home.
+          router.replace("/");
+          return;
+        }
+        cycleRef.current = cycle;
+        cursorRef.current = next = res.nextCursor;
+        const playable = res.items.filter((i) => !badRef.current.has(i.src));
+        if (playable.length > 0) {
+          updateItems((prev) => [...prev, ...playable]);
+          return;
+        }
       }
-      if (res.status === 403) {
-        // Locked feed opened directly without unlocking — go pick it at home.
-        router.replace("/");
-        return;
-      }
-      cycleRef.current = cycle;
-      cursorRef.current = res.nextCursor;
-      if (res.items.length > 0) {
-        setItems((prev) => {
-          const next = [...prev, ...res.items];
-          itemsLenRef.current = next.length;
-          return next;
-        });
-      } else if (itemsLenRef.current === 0) {
-        setExhausted(true);
-      }
+      if (itemsRef.current.length === 0) setExhausted(true);
     } finally {
       loadingRef.current = false;
       setLoading(false);
     }
-  }, [fetchPage, router]);
+  }, [fetchPage, router, updateItems]);
+
+  // Take media that can't be played out of the feed. Neighbours load ahead of
+  // time, so a bad video is normally gone before you swipe to it; if it's the
+  // one on screen, the next (or previous, when swiping back) takes its place.
+  const dropItem = useCallback(
+    (src: string) => {
+      if (badRef.current.has(src)) return;
+      badRef.current.add(src);
+      setSkipped((n) => n + 1);
+      const list = itemsRef.current;
+      const active = activeRef.current;
+      let target = active - list.slice(0, active).filter((i) => i.src === src).length;
+      if (list[active]?.src === src && backwardRef.current) target = Math.max(0, target - 1);
+      if (target !== active) pendingIndex.current = target;
+      updateItems((prev) => prev.filter((i) => i.src !== src));
+      if (itemsRef.current.length === 0) loadMore();
+    },
+    [updateItems, loadMore]
+  );
+
+  // After items before the active one were removed, stay on the same slide.
+  useLayoutEffect(() => {
+    const root = containerRef.current;
+    if (pendingIndex.current === null || !root) return;
+    root.scrollTop = pendingIndex.current * root.clientHeight;
+    setActiveIndex(pendingIndex.current);
+    pendingIndex.current = null;
+  }, [items]);
+
+  useEffect(() => {
+    backwardRef.current = activeIndex < activeRef.current;
+    activeRef.current = activeIndex;
+  }, [activeIndex]);
+
+  // The "skipped" note goes away by itself.
+  useEffect(() => {
+    if (!skipped) return;
+    const t = setTimeout(() => setSkipped(0), 3000);
+    return () => clearTimeout(t);
+  }, [skipped]);
 
   // Initial load.
   useEffect(() => {
@@ -303,7 +359,14 @@ export default function FeedViewer({
       if (desired !== undefined && item.favorite === desired) return;
       // Optimistic update so the heart reacts instantly.
       const optimistic = desired ?? !item.favorite;
-      setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, favorite: optimistic } : it)));
+      const mark = (favorite: boolean) =>
+        // Every copy of this item (it can repeat across loop cycles).
+        updateItems((prev) =>
+          prev.map((it) =>
+            it.feed === item.feed && it.path === item.path ? { ...it, favorite } : it
+          )
+        );
+      mark(optimistic);
       const res = await fetch("/api/favorites", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -315,14 +378,9 @@ export default function FeedViewer({
       }
       const ok = res?.ok ? await res.json().catch(() => null) : null;
       const actual = ok ? Boolean(ok.favorite) : item.favorite; // revert on failure
-      // Keep every copy of this item (it can repeat across loop cycles) in sync.
-      setItems((prev) =>
-        prev.map((it) =>
-          it.feed === item.feed && it.path === item.path ? { ...it, favorite: actual } : it
-        )
-      );
+      mark(actual);
     },
-    [items, router]
+    [items, router, updateItems]
   );
 
   const togglePause = useCallback(() => {
@@ -551,13 +609,20 @@ export default function FeedViewer({
                           if (v.duration !== duration) setDuration(v.duration);
                         }
                       }}
+                      onUnplayable={dropItem}
                       onEnded={() => {
                         if (autoplaySetting && isActive) advance();
                       }}
                     />
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.src} alt={prettyName(item.name)} decoding="async" draggable={false} />
+                    <img
+                      src={item.src}
+                      alt={prettyName(item.name)}
+                      decoding="async"
+                      draggable={false}
+                      onError={() => isUnplayable(item.src).then((bad) => bad && dropItem(item.src))}
+                    />
                   )}
                 </div>
               )}
@@ -628,12 +693,34 @@ export default function FeedViewer({
 
         {items.length === 0 && (
           <div className="viewer-empty">
-            {loading ? <div className="spinner" /> : exhausted ? "Nothing to play in this feed yet." : null}
+            {loading ? <div className="spinner" /> : exhausted ? (badRef.current.size > 0
+              ? "None of these files can be played in this browser."
+              : "Nothing to play in this feed yet.") : null}
           </div>
         )}
       </div>
+
+      {skipped > 0 && (
+        <div className="viewer-toast" role="status">
+          Skipped {skipped === 1 ? "a file" : `${skipped} files`} that can&apos;t be played here
+        </div>
+      )}
     </div>
   );
+}
+
+// A media element failed. Is it the file's fault (unsupported format, damaged or
+// missing), or is the server just unreachable for a moment? Only the former
+// should be skipped, or a Wi-Fi hiccup would empty the whole feed.
+async function isUnplayable(src: string): Promise<boolean> {
+  const ctrl = new AbortController();
+  const res = await fetch(src, {
+    headers: { Range: "bytes=0-0" },
+    cache: "no-store",
+    signal: ctrl.signal,
+  }).catch(() => null);
+  ctrl.abort(); // only the status matters
+  return Boolean(res && (res.ok || res.status === 404 || res.status === 416));
 }
 
 interface SlideVideoProps {
@@ -648,6 +735,7 @@ interface SlideVideoProps {
   shouldPlay: boolean;
   onLoadedMetadata: (v: HTMLVideoElement) => void;
   onTimeUpdate: (v: HTMLVideoElement) => void;
+  onUnplayable: (src: string) => void;
   onEnded: () => void;
 }
 
@@ -669,6 +757,7 @@ function SlideVideo({
   shouldPlay,
   onLoadedMetadata,
   onTimeUpdate,
+  onUnplayable,
   onEnded,
 }: SlideVideoProps) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -737,6 +826,17 @@ function SlideVideo({
         onTimeUpdate={(e) => {
           if (waiting && !e.currentTarget.paused) setWaiting(false);
           onTimeUpdate(e.currentTarget);
+        }}
+        onLoadedData={(e) => {
+          // Sound but no picture: the browser can't decode the video track.
+          if (e.currentTarget.videoWidth === 0) onUnplayable(src);
+        }}
+        onError={(e) => {
+          const code = e.currentTarget.error?.code;
+          // Aborted and network errors aren't the file's fault; the stall
+          // watchdog above retries those.
+          if (code !== MediaError.MEDIA_ERR_DECODE && code !== MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) return;
+          isUnplayable(src).then((bad) => bad && onUnplayable(src));
         }}
         onEnded={onEnded}
       />

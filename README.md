@@ -383,7 +383,8 @@ docker compose logs --tail=100 videoloop
 | Home screen shows odd feeds like `cdrom`, `floppy`, `usb` | Those are empty folders built into the Alpine base image. Fixed in the current image, so rebuild/redeploy. You can also remove any feed in **Settings → Manage feeds**. |
 | A feed opens but shows **nothing** | No supported files in it. Run the `find /media ...` command from [step 6](#6-first-start) and check the extensions. iPhone `.heic` photos and `.mkv`/`.avi` videos are skipped. |
 | A video sometimes sits at 0:00 or freezes | The player now shows a spinner while buffering and automatically reloads a video that makes no progress for ~4 seconds. If one particular file keeps doing it, it's probably an MP4 with its index at the end, which forces extra round-trips to the share. Fix it without re-encoding: `ffmpeg -i in.mp4 -c copy -movflags +faststart out.mp4` |
-| Video shows black or won't play | The codec isn't browser-friendly (for example HEVC/H.265 in some browsers). Re-encode to H.264 MP4: `ffmpeg -i in.mov -c:v libx264 -c:a aac -movflags +faststart out.mp4` |
+| Some videos are skipped ("can't be played here") | The codec isn't browser-friendly (for example HEVC/H.265 in some browsers). Re-encode to H.264 MP4: `ffmpeg -i in.mov -c:v libx264 -c:a aac -movflags +faststart out.mp4` |
+| "Too many wrong passwords" | After 5 wrong passwords a username is locked for 15 minutes. Restarting the container clears it. |
 | No "Install app" / "Add to Home Screen" option | It needs HTTPS ([section 8](#8-use-it-from-your-phone)). |
 | Port 3000 already in use | Set `HOST_PORT` (e.g. `HOST_PORT=8080`) in `.env` or your manager's environment variables, redeploy, and open port 8080 instead. |
 
@@ -403,6 +404,7 @@ docker compose logs --tail=100 videoloop
 | `PRIVATE_UNLOCK_HOURS` | `12` | How long private feeds stay visible after revealing. |
 | `MEDIA_ROOT` | `/media` | Where media is read from inside the container. |
 | `DATABASE_URL` | `file:/data/videoloop.db` | SQLite database location. |
+| `THUMB_DIR` | `/data/thumbs` | Where thumbnails are kept. Safe to delete; they are made again. |
 | `COOKIE_SECURE` | *(auto)* | Force the cookie `Secure` flag on or off. Normally auto-detected. |
 | `SMB_*`, `SMB2_*`, ... | | Share details for the [CIFS volumes](#option-a-docker-cifs-volume-linux-hosts) in `docker-compose.yml`. |
 
@@ -412,6 +414,11 @@ docker compose logs --tail=100 videoloop
 |---|---|---|
 | Video | `.mp4`, `.m4v`, `.webm`, `.mov`, `.ogv` | H.264/AAC `.mp4` plays everywhere. `.mov` and HEVC depend on the browser. |
 | Image | `.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.avif` | `.heic` isn't supported by browsers. |
+
+**Thumbnails** for the home screen and favorites are made with ffmpeg in the
+background, one at a time, when the app is opened (at most once an hour): all
+favorites plus up to 30 random files per feed. They're stored in the data
+volume, never on your shares.
 
 Hidden files and folders (names starting with `.`) are ignored.
 

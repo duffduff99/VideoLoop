@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCredentials } from "@/lib/auth";
+import { beginAttempt, clearAttempts, lockedMessage } from "@/lib/loginLimit";
 import { createToken, setSessionCookie } from "@/lib/session";
 
 export async function POST(req: NextRequest) {
@@ -15,6 +16,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const wait = beginAttempt(username);
+  if (wait) {
+    return NextResponse.json({ error: lockedMessage(wait) }, { status: 429 });
+  }
   const user = await verifyCredentials(username, password);
   if (!user) {
     return NextResponse.json(
@@ -22,6 +27,8 @@ export async function POST(req: NextRequest) {
       { status: 401 }
     );
   }
+
+  clearAttempts(username);
 
   const token = await createToken(
     { uid: user.id, username: user.username, isAdmin: user.isAdmin, remember },

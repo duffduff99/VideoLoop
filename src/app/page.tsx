@@ -18,6 +18,35 @@ interface Cover {
 // How long each card's video preview plays before the next card takes over.
 const PREVIEW_MS = 4500;
 
+// Covers are looked up a few at a time. The first look into a folder on a slow
+// share can take a while, and browsers only allow ~6 connections per server,
+// so asking for all of them at once would block everything else in the app.
+const MAX_COVER_REQUESTS = 3;
+let coverRequests = 0;
+const coverQueue: (() => void)[] = [];
+
+async function fetchCover(name: string, signal: AbortSignal): Promise<Cover | null> {
+  if (coverRequests >= MAX_COVER_REQUESTS) {
+    await new Promise<void>((resolve) => coverQueue.push(resolve)); // slot is handed over
+  } else {
+    coverRequests++;
+  }
+  try {
+    if (signal.aborted) return null;
+    const res = await fetch(`/api/feeds/${encodeURIComponent(name)}/cover`, {
+      cache: "no-store",
+      signal,
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  } finally {
+    const next = coverQueue.shift();
+    if (next) next();
+    else coverRequests--;
+  }
+}
+
 // Stable, distinct gradient per feed name (shown until the cover loads, and
 // for empty feeds).
 function gradientFor(name: string): string {
@@ -31,6 +60,8 @@ export default function HomePage() {
   const router = useRouter();
   const [feeds, setFeeds] = useState<Feed[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const loadSeq = useRef(0);
   const [privateVisible, setPrivateVisible] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   // Feeds whose cover is a video; they take turns playing a short preview.
@@ -38,16 +69,39 @@ export default function HomePage() {
   const [tick, setTick] = useState(0);
 
   const load = useCallback(async () => {
-    const [feedRes, privRes] = await Promise.all([
-      fetch("/api/feeds").catch(() => null),
-      fetch("/api/private").catch(() => null),
-    ]);
-    const feedData = feedRes?.ok ? await feedRes.json() : { feeds: [] };
-    const privData = privRes?.ok ? await privRes.json() : { visible: false };
-    setFeeds(feedData.feeds);
-    setPrivateVisible(Boolean(privData.visible));
+    const seq = ++loadSeq.current;
+    const res = await fetch("/api/feeds", { cache: "no-store" }).catch(() => null);
+    const data = res?.ok ? await res.json().catch(() => null) : null;
+    if (seq !== loadSeq.current) return; // a newer load is on its way
+    if (res?.status === 401) {
+      router.replace("/login");
+      return;
+    }
+    // On a failed refresh, keep whatever is already on screen.
+    setFailed(!data);
+    if (data) {
+      setFeeds(data.feeds);
+      setPrivateVisible(Boolean(data.privateVisible));
+    }
     setLoading(false);
-  }, []);
+  }, [router]);
+
+  // Phones freeze and restore pages instead of reloading them, so also refresh
+  // whenever the app comes back into view.
+  useEffect(() => {
+    const onVisible = () => {
+      if (!document.hidden) load();
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [load]);
 
   useEffect(() => {
     load();
@@ -110,6 +164,13 @@ export default function HomePage() {
             <div key={i} className="feed-card skeleton" />
           ))}
         </div>
+      ) : feeds.length === 0 && failed ? (
+        <div className="empty">
+          <p>Couldn&apos;t load your feeds.</p>
+          <button className="pill-btn primary" style={{ marginTop: "1rem" }} onClick={load}>
+            Try again
+          </button>
+        </div>
       ) : feeds.length === 0 ? (
         <div className="empty">
           <p>No feeds yet.</p>
@@ -159,18 +220,14 @@ function FeedCard({
   const cover = info?.cover ?? null;
 
   useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/feeds/${encodeURIComponent(feed.name)}/cover`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: Cover | null) => {
-        if (cancelled || !d) return;
-        setInfo(d);
-        if (d.cover?.type === "video") onVideoCover(feed.name);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    const ctrl = new AbortController();
+    fetchCover(feed.name, ctrl.signal).then((d) => {
+      if (ctrl.signal.aborted || !d) return;
+      setInfo(d);
+      if (d.cover?.type === "video") onVideoCover(feed.name);
+    });
+    // Leaving the page gives the connection back straight away.
+    return () => ctrl.abort();
   }, [feed.name, onVideoCover]);
 
   // Set/clear the video source by hand so leaving the page aborts the

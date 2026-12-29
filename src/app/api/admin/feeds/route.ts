@@ -75,7 +75,14 @@ export async function PATCH(req: NextRequest) {
   await prisma.$transaction([
     prisma.feed.update({ where: { id: feed.id }, data }),
     ...(data.name
-      ? [prisma.favorite.updateMany({ where: { feed: feed.name }, data: { feed: data.name } })]
+      ? [
+          // Favorites left over from a removed feed of the same name would
+          // clash with the ones being renamed when they point at the same file.
+          prisma.$executeRaw`DELETE FROM "Favorite" WHERE "feed" = ${data.name} AND EXISTS (
+            SELECT 1 FROM "Favorite" AS o WHERE o."feed" = ${feed.name}
+              AND o."userId" = "Favorite"."userId" AND o."path" = "Favorite"."path")`,
+          prisma.favorite.updateMany({ where: { feed: feed.name }, data: { feed: data.name } }),
+        ]
       : []),
   ]);
   invalidateFeeds();

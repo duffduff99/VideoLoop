@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 import { listFeeds, privateUnlockMs, privateVisible } from "@/lib/feeds";
-import { createToken, getSession, SessionPayload, setSessionCookie } from "@/lib/session";
+import { getSession } from "@/lib/auth";
+import { createToken, SessionPayload, setSessionCookie } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 

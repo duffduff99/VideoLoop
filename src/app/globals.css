@@ -741,17 +741,6 @@ code {
   overflow: hidden;
 }
 
-.progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: var(--safe-bottom);
-  height: 3px;
-  z-index: 6;
-  background: rgba(255, 255, 255, 0.2);
-  pointer-events: none;
-}
-
 .progress-fill {
   height: 100%;
   background: #fff;
@@ -843,17 +832,6 @@ code {
   letter-spacing: 0.02em;
   pointer-events: none;
   animation: fade 0.15s ease;
-}
-
-.progress-fill.timed {
-  transition: none;
-  animation: fill linear forwards;
-}
-
-@keyframes fill {
-  to {
-    transform: scaleX(1);
-  }
 }
 
 .center-glyph {

@@ -1,15 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSession } from "@/lib/session";
+import { requireAdmin } from "@/lib/admin";
 import { hashPassword } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
-
-async function requireAdmin() {
-  const session = await getSession();
-  if (!session || !session.isAdmin) return null;
-  return session;
-}
 
 export async function GET() {
   const admin = await requireAdmin();

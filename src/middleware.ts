@@ -33,7 +33,13 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  return NextResponse.next();
+  const res = NextResponse.next();
+  // API answers depend on the session (e.g. revealed private feeds), so the
+  // browser must never reuse an old one. Media sets its own caching.
+  if (pathname.startsWith("/api/") && !pathname.startsWith("/api/media/")) {
+    res.headers.set("Cache-Control", "no-store");
+  }
+  return res;
 }
 
 export const config = {

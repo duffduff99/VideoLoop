@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canViewFeed, listFeedItems } from "@/lib/feeds";
-import { getSession } from "@/lib/session";
+import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +32,7 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const feed = decodeURIComponent(params.feed);
+  const feed = params.feed;
 
   // Private feeds are invisible until revealed in Settings.
   if (!(await canViewFeed(session, feed))) {

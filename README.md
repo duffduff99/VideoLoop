@@ -175,7 +175,8 @@ a folder to a share. Sign in as an admin and go to
 - **Rename, make private or remove:** tap a feed under "Your feeds". Renaming
   keeps everyone's favorites. Removing a feed never touches the files.
 
-New files inside an existing feed show up on their own within about a minute.
+New files inside an existing feed show up on their own: the share is re-read in
+the background when a feed is used and its file list is over a minute old.
 
 **First start:** to give you something to look at, every folder directly
 under `/media` is added as a feed (one per share, e.g. `main`). Remove those

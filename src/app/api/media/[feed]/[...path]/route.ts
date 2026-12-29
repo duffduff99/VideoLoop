@@ -8,7 +8,7 @@ import {
   mimeFor,
   canViewFeed,
 } from "@/lib/feeds";
-import { getSession } from "@/lib/session";
+import { getSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -31,12 +31,13 @@ export async function GET(
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const feed = decodeURIComponent(params.feed);
+  // Next.js has already URL-decoded these; decoding again breaks names with "%".
+  const feed = params.feed;
   if (!(await canViewFeed(session, feed))) {
     return new Response("Not found", { status: 403 });
   }
 
-  const relPath = params.path.map((p) => decodeURIComponent(p)).join("/");
+  const relPath = params.path.join("/");
   const abs = await resolveMediaPath(feed, relPath);
   if (!abs) {
     return new Response("Forbidden", { status: 403 });

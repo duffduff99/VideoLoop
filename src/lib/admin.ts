@@ -1,15 +1,9 @@
-import { prisma } from "./db";
-import { getSession } from "./session";
+import { getSession } from "./auth";
 
-// The signed-in user if they are (still) an administrator. Checked against
-// the database rather than the session cookie, so a removed or demoted admin
-// loses access immediately.
+// The signed-in user if they are (still) an administrator. getSession() reads
+// the role from the database, so a removed or demoted admin loses access
+// immediately.
 export async function requireAdmin() {
   const session = await getSession();
-  if (!session) return null;
-  const user = await prisma.user.findUnique({
-    where: { id: session.uid },
-    select: { id: true, isAdmin: true },
-  });
-  return user?.isAdmin ? session : null;
+  return session?.isAdmin ? session : null;
 }

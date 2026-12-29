@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canViewFeed, listFeedItems } from "@/lib/feeds";
-import { getSession } from "@/lib/session";
+import { getSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export async function GET(
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const feed = decodeURIComponent(params.feed);
+  const feed = params.feed;
   if (!(await canViewFeed(session, feed))) {
     return NextResponse.json({ error: "Not found" }, { status: 403 });
   }

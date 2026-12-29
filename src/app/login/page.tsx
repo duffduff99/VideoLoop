@@ -35,7 +35,9 @@ function LoginForm() {
         setError(data.error || "Login failed");
         return;
       }
-      router.push(search.get("next") || "/");
+      // Only follow links within the app.
+      const next = search.get("next") || "/";
+      router.push(/^\/(?![/\\])/.test(next) ? next : "/");
       router.refresh();
     } catch {
       setError("Network error");

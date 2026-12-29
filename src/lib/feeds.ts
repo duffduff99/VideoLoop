@@ -151,7 +151,12 @@ async function importInitialFeeds(): Promise<void> {
 
 // Cached in memory: this is consulted on every media request.
 let defsCache: Promise<FeedDef[]> | null = null;
-const listingCache = new Map<string, { at: number; items: Promise<MediaItem[]> }>();
+interface Listing {
+  at: number;
+  items: Promise<MediaItem[]>;
+  refreshing?: boolean;
+}
+const listingCache = new Map<string, Listing>();
 
 // Call after any change to the Feed table.
 export function invalidateFeeds(): void {
@@ -235,21 +240,40 @@ export async function resolveMediaPath(
 
 // How long a feed's file listing is reused before the share is re-read. Walking
 // a big folder over SMB is slow, and the viewer asks for a page every few
-// swipes; new files still show up within a minute.
+// swipes. After LISTING_TTL_MS the share is re-read in the background while the
+// last listing is still served, so nobody waits for it; a listing older than
+// LISTING_MAX_MS is re-read before answering.
 const LISTING_TTL_MS = 60 * 1000;
+const LISTING_MAX_MS = 60 * 60 * 1000;
 
 // Recursively collect media items within a feed (cached briefly), sorted by
 // path. Callers must not mutate the returned array.
 export function listFeedItems(feed: string): Promise<MediaItem[]> {
   const hit = listingCache.get(feed);
-  if (hit && Date.now() - hit.at < LISTING_TTL_MS) return hit.items;
+  const age = hit ? Date.now() - hit.at : Infinity;
+  if (hit && age < LISTING_TTL_MS) return hit.items;
+  if (hit && age < LISTING_MAX_MS) {
+    if (!hit.refreshing) {
+      hit.refreshing = true;
+      const items = walkFeed(feed);
+      items
+        .then(() => {
+          // Skip if the feeds were changed (and the cache reset) meanwhile.
+          if (listingCache.get(feed) === hit) listingCache.set(feed, { at: Date.now(), items });
+        })
+        .catch(() => {
+          hit.refreshing = false;
+        });
+    }
+    return hit.items;
+  }
   const items = walkFeed(feed);
-  const entry = { at: Date.now(), items };
+  const entry: Listing = { at: Date.now(), items };
   listingCache.set(feed, entry);
   items.catch(() => {
     if (listingCache.get(feed) === entry) listingCache.delete(feed);
   });
-  return items;
+  return items.catch(() => []);
 }
 
 async function walkFeed(feed: string): Promise<MediaItem[]> {
@@ -263,7 +287,10 @@ async function walkFeed(feed: string): Promise<MediaItem[]> {
     let entries;
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      // An unreadable subfolder is skipped, but if the feed's own folder can't
+      // be read the share is probably offline: report it, don't cache "empty".
+      if (dir === feedRoot) throw err;
       return;
     }
     const subdirs: string[] = [];

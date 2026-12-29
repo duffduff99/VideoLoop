@@ -73,7 +73,9 @@ export async function clearSessionCookie() {
   cookies().delete(SESSION_COOKIE);
 }
 
-export async function getSession(): Promise<SessionPayload | null> {
+// The signed cookie's contents only. API routes use getSession() in auth.ts,
+// which also checks that the account still exists.
+export async function readSessionCookie(): Promise<SessionPayload | null> {
   const token = cookies().get(SESSION_COOKIE)?.value;
   if (!token) return null;
   return verifyToken(token);

@@ -1,56 +1,33 @@
-// Minimal service worker for installability and a lightweight app-shell cache.
-// Media and API requests are always fetched from the network (never cached),
-// since they are large/range-based and user-specific.
-const CACHE = "videoloop-shell-v1";
-const SHELL = ["/", "/login", "/favorites", "/settings", "/manifest.webmanifest"];
+// Minimal service worker: makes the app installable and shows a friendly page
+// when the server can't be reached. It deliberately caches nothing. Pages,
+// page data and API responses depend on who is signed in and on whether
+// private feeds are revealed, so a saved copy would show an outdated view;
+// Next.js' own static files are already cached by the browser.
+const OFFLINE = `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>VideoLoop</title>
+<body style="margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.25rem;background:#000;color:#fff;font-family:system-ui,sans-serif;text-align:center">
+<p style="margin:0">Can't reach VideoLoop.<br>Check your connection to the server.</p>
+<button onclick="location.reload()" style="padding:.7rem 1.4rem;border:0;border-radius:999px;background:#fff;color:#000;font:600 1rem system-ui">Try again</button>
+</body></html>`;
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).catch(() => {})
-  );
-  self.skipWaiting();
-});
+self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("activate", (event) => {
+  // Remove caches left behind by earlier versions.
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
-    )
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-
-  // Never intercept media streams, API calls, or non-GET requests.
-  if (
-    event.request.method !== "GET" ||
-    url.pathname.startsWith("/api/")
-  ) {
-    return;
-  }
-
-  // Network-first for navigations, falling back to cached shell when offline.
-  if (event.request.mode === "navigate") {
-    event.respondWith(
-      fetch(event.request).catch(() => caches.match("/"))
-    );
-    return;
-  }
-
-  // Cache-first for static assets.
+  if (event.request.mode !== "navigate") return;
   event.respondWith(
-    caches.match(event.request).then(
-      (cached) =>
-        cached ||
-        fetch(event.request).then((res) => {
-          if (res.ok && url.origin === self.location.origin) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(event.request, copy));
-          }
-          return res;
-        })
+    fetch(event.request).catch(
+      () => new Response(OFFLINE, { headers: { "Content-Type": "text/html; charset=utf-8" } })
     )
   );
 });

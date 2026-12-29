@@ -115,7 +115,7 @@ export default function SettingsPage() {
             <label className="row">
               <div>
                 <div className="row-title">Auto-play next</div>
-                <div className="row-sub">Advance when a video ends (images after a few seconds)</div>
+                <div className="row-sub">Advance when a video ends. Pictures stay until you swipe</div>
               </div>
               <input
                 type="checkbox"

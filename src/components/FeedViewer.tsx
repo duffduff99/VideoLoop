@@ -41,8 +41,6 @@ const VIDEO_WINDOW = 1;
 // this long, reload it and resume from the same spot (at most a few times).
 const STALL_MS = 4000;
 const MAX_RECOVERIES = 3;
-// How long an image stays on screen before auto-advancing (auto-play on).
-const IMAGE_SECONDS = 6;
 // Load the next page when the active slide is this close to the end.
 const PREFETCH_AHEAD = 3;
 const DOUBLE_TAP_MS = 260;
@@ -298,14 +296,6 @@ export default function FeedViewer({
 
   const advance = useCallback(() => goTo(activeIndex + 1), [goTo, activeIndex]);
 
-  // Images auto-advance after a few seconds when auto-play is on.
-  const activeItem = items[activeIndex];
-  useEffect(() => {
-    if (!autoplaySetting || !activeItem || activeItem.type !== "image" || paused) return;
-    const t = setTimeout(advance, IMAGE_SECONDS * 1000);
-    return () => clearTimeout(t);
-  }, [autoplaySetting, activeItem, paused, advance]);
-
   const setFavorite = useCallback(
     async (idx: number, desired?: boolean) => {
       const item = items[idx];
@@ -336,7 +326,8 @@ export default function FeedViewer({
   );
 
   const togglePause = useCallback(() => {
-    if (!items[activeIndex]) return;
+    // Pictures stay until you swipe, so there is nothing to pause.
+    if (items[activeIndex]?.type !== "video") return;
     // Pausing shows a persistent play glyph; resuming flashes it briefly.
     if (paused) setFlash({ kind: "play", key: Date.now() });
     setPaused(!paused);
@@ -502,9 +493,6 @@ export default function FeedViewer({
     [clearHoldTimers]
   );
 
-  const showImageProgress =
-    autoplaySetting && activeItem?.type === "image" && !paused;
-
   return (
     // Long-press must never open the browser's context menu anywhere in the
     // viewer (video, scrub bar, buttons, captions): it steals the touch from
@@ -632,15 +620,6 @@ export default function FeedViewer({
                     />
                     <div className="scrub-thumb" style={{ left: `${(scrub ?? progress) * 100}%` }} />
                   </div>
-                </div>
-              )}
-              {isActive && showImageProgress && (
-                <div className="progress">
-                  <div
-                    key={activeIndex}
-                    className="progress-fill timed"
-                    style={{ animationDuration: `${IMAGE_SECONDS}s` }}
-                  />
                 </div>
               )}
             </section>

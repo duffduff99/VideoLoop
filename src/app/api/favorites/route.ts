@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSession } from "@/lib/session";
+import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { canViewFeed, mimeFor, mediaType, resolveMediaPath } from "@/lib/feeds";
 import fs from "fs/promises";
